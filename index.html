@@ -1122,7 +1122,7 @@ const Cottage = (() => {
       bush(x,z,range(.62,1.05),range(.38,.94));
     }
 
-    group('Garden • lawn, long grass and wildflowers',{season:'summer'});
+    group('Garden • mowable lawn',{season:'summer'});
     function blade(x,z,w,h,c) {
       const y=height(x,z),angle=range(0,TAU),u=[Math.cos(angle),0,Math.sin(angle)],v=[-u[2],0,u[0]];
       const foot=[x,y-.012,z],mid=add(foot,add(scale(v,h*.14),[0,h*.57,0])),tip=add(foot,add(scale(v,h*.38),[0,h,0]));
@@ -1136,6 +1136,7 @@ const Cottage = (() => {
       const tall=clamp((Math.abs(x)-13)/8,0,1)*.37+clamp((z-13)/12,0,1)*.28;
       blade(x,z,range(.007,.032),range(.025,.109)+range(0,tall),pick(['7b873e','a1a660','a0a85e','89954d','a2a455','6f7f3b','afb16b','919d52']));
     }
+    group('Garden • long grass and wildflowers',{season:'summer'});
     const meadowPatches=[[-8.3,20,7.0,4.8],[-10.3,17.2,4.1,3.4],[10.5,20.8,5.65,4.2],[4.9,22.0,2.6,2.4],[15.9,19.65,4.3,4.2],[15.7,7.4,4.7,3.4],[-18.5,19,3.0,4],[-20,1.3,2.9,5.3]];
     const meadow=['879542','80903e','a2aa58','8e994a','717f38','a3a464','939f55','778a3f','a7ae62'];
     for(const [cx,cz,rx,rz] of meadowPatches){
@@ -1529,9 +1530,132 @@ const Cottage = (() => {
       }
     }
 
+    const mowerRig={
+      front:{y:.215,z:.57,radius:.215,track:.37},
+      rear:{y:.323,z:-.46,radius:.323,track:.44},
+      neck:[0,1.36,-.122],
+      steering:{center:[0,1.025,.194],rimRadius:.143,tilt:Math.atan2(-.061,.108)},
+      arms:[]
+    };
+    {
+      group('Mower:body');
+      const mowerPaint='a63527',mowerTop='c8533e',metal='3a413e',rubber='282c2b';
+      box(0,.35,.035,.68,.19,1.39,metal);
+      box(0,.495,.507,.57,.27,.64,mowerPaint);
+      box(0,.632,.507,.555,.077,.64,mowerTop);
+      box(0,.508,.835,.475,.207,.025,'333937');
+      for(let i=0;i<5;i++)box(0,.435+i*.033,.852,.435,.008,.009,'68706a');
+      for(const side of [-1,1]){
+        box(side*.189,.579,.851,.100,.056,.021,'e9ddb5');
+        box(side*.46,.678,-.46,.24,.048,.62,mowerTop);
+        box(side*.322,.353,-.015,.203,.044,.55,'3b4240');
+      }
+      box(0,.284,.852,.71,.084,.085,'424946');
+      box(0,.27,-.782,.58,.084,.073,metal);
+      tube([0,.148,-.12],[0,.24,-.12],.55,.50,mowerPaint,20);
+      box(.49,.177,-.15,.188,.104,.39,'515450');
+      box(0,.73,-.37,.412,.101,.307,rubber);
+      box(0,.904,-.505,.433,.34,.077,'333a38');
+      const {center:steeringCenter,rimRadius}=mowerRig.steering;
+      tube([0,.572,.17],steeringCenter,.028,.024,metal,9);
+      const body=batch;
+      group('Mower:steering-wheel');
+      const wheelRim=angle=>add(steeringCenter,[Math.cos(angle)*rimRadius,Math.sin(angle)*.061,Math.sin(angle)*.108]);
+      for(let i=0;i<18;i++)tube(wheelRim(i/18*TAU),wheelRim((i+1)/18*TAU),.014,.014,rubber,5,false);
+      for(const angle of [0,TAU/3,TAU*2/3])tube(steeringCenter,wheelRim(angle),.011,.010,metal,6);
+
+      batch=body;
+      const shirt='d4c3a2',shirtShade='c5b394',trousers='485353',skin='c78e70',blue='2258a0';
+      globe(0,.839,-.288,.158,.103,.119,trousers,10);
+      const torsoSections=[
+        [.87,-.264,.142,.094],[1.00,-.232,.151,.111],[1.20,-.163,.185,.111],[1.282,-.141,.135,.081]
+      ];
+      const torso=torsoSections.map(([y,z,rx,rz])=>Array.from({length:14},(_,i)=>{
+        const t=i/14*TAU;
+        return [Math.sin(t)*rx,y,z+Math.cos(t)*rz];
+      }));
+      for(let j=1;j<torso.length;j++)for(let i=0;i<14;i++){
+        const k=(i+1)%14;
+        quad(torso[j-1][i],torso[j-1][k],torso[j][k],torso[j][i],i%4===0?shirtShade:shirt);
+      }
+      globe(0,1.288,-.139,.137,.037,.082,shirt,10);
+      tube([0,1.294,-.131],[0,1.395,-.122],.047,.048,skin,10);
+      for(const side of [-1,1]){
+        const hip=[side*.095,.839,-.242],knee=[side*.188,.637,.088],ankle=[side*.344,.44,.177];
+        tube(hip,knee,.089,.073,trousers,10);
+        tube(knee,ankle,.073,.052,'4e5a59',9);
+        globe(...knee,.071,.074,.065,trousers,9);
+        box(side*.344,.426,.219,.111,.094,.176,'383735');
+        const shoulder=[side*.163,1.23,-.145],elbow=[side*.254,1.043,.005];
+        const wrist=add(steeringCenter,[side*rimRadius,0,0]);
+        mowerRig.arms.push({side,shoulder,elbow,wrist});
+        globe(...shoulder,.068,.071,.072,shirt,10);
+        group('Mower:upper-arm:'+side);
+        tube(shoulder,elbow,.060,.047,shirt,10);
+        globe(...elbow,.047,.049,.048,shirtShade,9);
+        group('Mower:forearm:'+side);
+        tube(elbow,wrist,.048,.032,shirtShade,9);
+        globe(...wrist,.037,.026,.041,skin,10);
+        batch=body;
+        const strap=[
+          [side*.091,.877,-.187],[side*.096,1.00,-.142],[side*.107,1.20,-.068],
+          [side*.105,1.281,-.080],[side*.101,1.308,-.144],[side*.103,1.276,-.207],
+          [side*.107,1.20,-.256],[side*.096,1.00,-.327],[side*.091,.877,-.343]
+        ];
+        for(let i=1;i<strap.length;i++){
+          const a=strap[i-1],b=strap[i],w=[.015,0,0];
+          quad(sub(a,w),add(a,w),add(b,w),sub(b,w),blue);
+        }
+        box(side*.094,.952,-.153,.038,.027,.009,'b4a57b');
+      }
+      group('Mower:head');
+      globe(0,1.471,-.099,.091,.119,.090,skin,20);
+      globe(0,1.408,-.056,.067,.053,.062,'c4896d',13);
+      globe(0,1.471,-.009,.020,.027,.025,'d79e7b',12);
+      for(const side of [-1,1]){
+        globe(side*.087,1.458,-.096,.021,.032,.016,'c99176',11);
+        globe(side*.034,1.488,-.020,.015,.008,.008,'e5d8c8',10);
+        globe(side*.033,1.488,-.012,.006,.007,.004,'3d4c4a',7);
+        tube([side*.020,1.505,-.019],[side*.047,1.505,-.023],.004,.003,'766f65',6);
+        tube([side*.068,1.490,-.061],[side*.079,1.463,-.063],.014,.009,'999792',7);
+      }
+      tube([-.019,1.426,-.008],[.019,1.426,-.008],.004,.004,'955e51',7);
+      const hairPoint=(row,column)=>{
+        const angle=column/28*TAU,rim=1.23+.61*(1-Math.cos(angle))/2+.11*Math.abs(Math.sin(angle));
+        const pitch=row/7*rim,radial=1+.025*Math.sin(column*2.7+row);
+        return [Math.sin(angle)*Math.sin(pitch)*.095*radial,1.479+.119*Math.cos(pitch),-.105+Math.cos(angle)*Math.sin(pitch)*.097*radial];
+      };
+      const silver=['a7a5a0','b3b0a9','bcbab2','aaa9a1','96958f','c4c0b9'];
+      for(let row=0;row<7;row++)for(let column=0;column<28;column++){
+        const left=hairPoint(row,column),right=hairPoint(row,column+1);
+        quad(left,hairPoint(row+1,column),hairPoint(row+1,column+1),right,silver[(column*7+Math.floor(row/2)*3)%silver.length]);
+      }
+
+      for(const name of ['front','rear']){
+        const axle=mowerRig[name];
+        const rear=name==='rear',r=axle.radius,w=rear?.18:.125;
+        for(const side of [-1,1]){
+          group('Mower:'+name+':'+side);
+          const inner=-side*w*.5,outer=side*w*.5;
+          const width=w*.016;
+          tube([inner,0,0],[outer,0,0],r*.92,r*.92,rubber,20);
+          tube([inner+side*w*.17,0,0],[outer-side*w*.17,0,0],r*.97,r*.97,'333735',20);
+          tube([outer,0,0],[outer+side*.015,0,0],r*.47,r*.48,'bfbaac',16);
+          tube([outer+side*.014,0,0],[outer+side*.032,0,0],r*.19,r*.18,'5b5c55',12);
+          for(let i=0;i<18;i++){
+            const angle=i/18*TAU;
+            const a=[inner+side*w*.08,Math.cos(angle)*r*.959,Math.sin(angle)*r*.959];
+            const b=[outer-side*w*.08,Math.cos(angle+.10)*r*.959,Math.sin(angle+.10)*r*.959];
+            tube(a,b,r*.046+width,r*.046+width,'424744',6);
+          }
+        }
+      }
+    }
+
     return {
       groups,
       catRig,
+      mowerRig,
       apples,
       birdPerches,
       christmasLights,
@@ -2138,6 +2262,126 @@ if(typeof module!=='undefined')module.exports=GardenCat;
 
 "use strict";
 
+const GardenMower=(()=>{
+  const left=-4.25,right=4.25,firstRow=8.35,rowSpacing=1.55;
+  const rowOrder=[0,2,4,1,3,5];
+  const lastRow=firstRow+Math.max(...rowOrder)*rowSpacing;
+  const bounds=[-7.5,7,15,11];
+  const mapSize=128;
+  const speed=1.05;
+  const route=[];
+  function point(x,z){
+    const previous=route.at(-1);
+    route.push({x,z,length:previous?previous.length+Math.hypot(x-previous.x,z-previous.z):0});
+  }
+  function turn(x,z,radius,from,to){
+    const steps=Math.ceil(Math.abs(to-from)*18);
+    for(let i=1;i<=steps;i++){
+      const angle=from+(to-from)*i/steps;
+      point(x+radius*Math.cos(angle),z+radius*Math.sin(angle));
+    }
+  }
+  point(left,firstRow);
+  // Skip adjacent rows so the mower has space for full-radius turns.
+  for(const [index,row] of rowOrder.entries()){
+    const z=firstRow+row*rowSpacing,headingRight=index%2===0;
+    const end=headingRight?right:left;
+    point(end,z);
+    if(index<rowOrder.length-1){
+      const step=(rowOrder[index+1]-row)*rowSpacing;
+      const direction=Math.sign(step),from=-direction*Math.PI/2;
+      const sweep=direction*(headingRight?Math.PI:-Math.PI);
+      turn(end,z+step/2,Math.abs(step)/2,from,from+sweep);
+    }
+  }
+  const returnRadius=1.7;
+  turn(left,lastRow-returnRadius,returnRadius,Math.PI/2,Math.PI);
+  point(left-returnRadius,firstRow+returnRadius);
+  turn(left,firstRow+returnRadius,returnRadius,Math.PI,Math.PI*1.5);
+  const routeLength=route.at(-1).length;
+  function sample(distance){
+    const along=((distance%routeLength)+routeLength)%routeLength;
+    let first=1,last=route.length-1;
+    while(first<last){
+      const middle=(first+last)>>1;
+      if(route[middle].length<along)first=middle+1;
+      else last=middle;
+    }
+    const a=route[first-1],b=route[first],fraction=(along-a.length)/(b.length-a.length);
+    return {x:a.x+(b.x-a.x)*fraction,z:a.z+(b.z-a.z)*fraction};
+  }
+  function heading(distance){
+    const a=sample(distance-.20),b=sample(distance+.20);
+    return Math.atan2(b.x-a.x,b.z-a.z);
+  }
+  function curvature(distance){
+    const sweep=heading(distance+.27)-heading(distance-.27);
+    return Math.atan2(Math.sin(sweep),Math.cos(sweep))/.54;
+  }
+  function create(height,rig){
+    let distance=2;
+    const wheels={front:[],rear:[]};
+    for(const axle of ['front','rear']){
+      const {track,radius}=rig[axle];
+      for(const side of [-1,1])wheels[axle].push({side,x:side*track,steer:0,roll:distance/radius});
+    }
+    const mower={x:0,y:0,z:0,yaw:0,distance,steering:0,wheels};
+    const lawn=new Uint8Array(mapSize*mapSize);
+    const [leftBound,nearBound,width,depth]=bounds;
+    function stamp(x,z){
+      const radius=.56;
+      const column=Math.floor((x-leftBound)/width*mapSize);
+      const row=Math.floor((z-nearBound)/depth*mapSize);
+      let changed=false;
+      for(let j=Math.max(0,row-8);j<=Math.min(mapSize-1,row+8);j++){
+        for(let i=Math.max(0,column-8);i<=Math.min(mapSize-1,column+8);i++){
+          const dx=leftBound+(i+.5)*width/mapSize-x,dz=nearBound+(j+.5)*depth/mapSize-z;
+          const amount=Math.max(0,Math.min(1,(radius-Math.hypot(dx,dz))/.16));
+          const value=Math.round(amount*255),index=j*mapSize+i;
+          if(value>lawn[index]){lawn[index]=value;changed=true;}
+        }
+      }
+      return changed;
+    }
+    function pose(at){
+      const rear=sample(at),yaw=heading(at);
+      const x=rear.x-rig.rear.z*Math.sin(yaw),z=rear.z-rig.rear.z*Math.cos(yaw);
+      return {x,y:height(x,z),z,yaw,distance:at};
+    }
+    function cutAt(p){
+      return stamp(p.x-.11*Math.sin(p.yaw),p.z-.11*Math.cos(p.yaw));
+    }
+    for(let at=0;at<distance;at+=.07)cutAt(pose(at));
+    Object.assign(mower,pose(distance));
+    function advance(dt,player,cat){
+      const ahead=sample(distance+1.25);
+      const near=p=>p&&Math.hypot(p.x-ahead.x,p.z-ahead.z)<1.02;
+      if(dt<=0||near(player)||near(cat))return false;
+      const travel=dt*speed;
+      const bend=curvature(distance+travel*.5);
+      mower.steering=Math.atan((rig.front.z-rig.rear.z)*bend);
+      // Each wheel follows its own circle around the same turn center.
+      for(const axle of ['front','rear']){
+        const {z,radius}=rig[axle];
+        const across=(z-rig.rear.z)*bend;
+        for(const wheel of wheels[axle]){
+          const forward=1-bend*wheel.x;
+          wheel.steer=Math.atan2(across,forward);
+          wheel.roll=(wheel.roll+travel*Math.hypot(forward,across)/radius)%(Math.PI*2);
+        }
+      }
+      distance+=travel;
+      Object.assign(mower,pose(distance));
+      return cutAt(mower);
+    }
+    return {mower,lawn,advance};
+  }
+  return {create,bounds,mapSize};
+})();
+if(typeof module!=='undefined')module.exports=GardenMower;
+
+"use strict";
+
 (() => {
   const {add,sub,scale,dot,cross,norm,mix,clamp}=Cottage;
   const canvas=document.querySelector('#model');
@@ -2251,6 +2495,9 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     uniform mat4 projection;
     uniform mat4 model;
     uniform mat4 lightProjection;
+    uniform sampler2D mowMap;
+    uniform vec4 mowBounds;
+    uniform highp int mowSurface;
     out vec3 vPosition;
     out vec3 vNormal;
     out vec3 vColor;
@@ -2259,6 +2506,10 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     ${GardenWind.glsl}
     void main(){
       vec3 p=position,n=normal;
+      if(mowSurface==2){
+        float cut=textureLod(mowMap,(p.xz-mowBounds.xy)*mowBounds.zw,0.0).r;
+        p.y-=.087*cut;
+      }
       if(treeWind.w>0.0&&windTime>=0.0){
         vec3 gust=gustField(treeWind,windTime);
         p=swayingTree(p,treeWind,gust);
@@ -2279,6 +2530,11 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     uniform vec3 eye;
     uniform vec4 catShadow;
     uniform vec2 catHeading;
+    uniform vec4 mowerShadow;
+    uniform vec2 mowerHeading;
+    uniform sampler2D mowMap;
+    uniform vec4 mowBounds;
+    uniform highp int mowSurface;
     uniform int coat;
     uniform bool night;
     uniform bool winter;
@@ -2413,6 +2669,10 @@ if(typeof module!=='undefined')module.exports=GardenCat;
         return;
       }
       if(winter)base=winterCoat(base,n,vPosition);
+      if(mowSurface==1&&n.y>.65){
+        float cut=texture(mowMap,(vPosition.xz-mowBounds.xy)*mowBounds.zw).r;
+        base=mix(base,base*vec3(1.05,1.065,.90),cut*.85);
+      }
       vec3 c=pow(clamp(base,0.0,1.0),vec3(2.2));
       float facing=max(0.0,dot(n,light));
       float sun=sunlight(facing);
@@ -2434,6 +2694,11 @@ if(typeof module!=='undefined')module.exports=GardenCat;
         vec2 delta=vPosition.xz-catShadow.xz;
         float along=dot(delta,catHeading),side=dot(delta,vec2(catHeading.y,-catHeading.x));
         lit*=1.0-.35*exp(-7.3*along*along-35.0*side*side);
+      }
+      if(mowerShadow.w>0.0&&mowSurface>0&&n.y>.65){
+        vec2 delta=vPosition.xz-mowerShadow.xz;
+        float along=dot(delta,mowerHeading),side=dot(delta,vec2(mowerHeading.y,-mowerHeading.x));
+        lit*=1.0-.39*exp(-2.2*along*along-6.0*side*side);
       }
       if(abs(n.y)>.82 && vPosition.y<.22 && vPosition.y>-.36){
         float grain=fract(sin(dot(floor(vPosition.xz*241.0),vec2(12.9898,78.233)))*43758.5453)-.5;
@@ -2609,6 +2874,11 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     eye:uniform(main,'eye'),
     catShadow:uniform(main,'catShadow'),
     catHeading:uniform(main,'catHeading'),
+    mowerShadow:uniform(main,'mowerShadow'),
+    mowerHeading:uniform(main,'mowerHeading'),
+    mowMap:uniform(main,'mowMap'),
+    mowBounds:uniform(main,'mowBounds'),
+    mowSurface:uniform(main,'mowSurface'),
     coat:uniform(main,'coat'),
     bagProjection:uniform(bagProgram,'projection'),
     bagShadow:uniform(bagProgram,'shadowPass'),
@@ -2675,6 +2945,8 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     return value-Math.floor(value);
   })]);
   const meshes=[],movingTrees=[];
+  const mowerMeshes=new Map();
+  let gardenMower,mowTexture;
   let doorMesh,glazingMesh,site,shadowAngle=null,lastWindShadow=null,shadowWinter=null,gardenCat,flock,natureTimer=null;
   let christmasWires,christmasBulbs;
   function groceryLogo(){
@@ -2728,7 +3000,8 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     const {groups,...data}=Cottage.build();
     site=data;
     for(const group of groups){
-      const mesh={...upload([group.positions,group.normals,group.colors],group.wind),season:group.season,snow:group.snow};
+      const mowSurface=group.name==='Ground and cutaway'?1:group.name==='Garden • mowable lawn'?2:0;
+      const mesh={...upload([group.positions,group.normals,group.colors],group.wind),season:group.season,snow:group.snow,mowSurface};
       if(group.name==='House • opening front door')doorMesh=mesh;
       else if(group.name==='House • window panes')glazingMesh=mesh;
       else if(group.name==='Garden • Christmas light strings')christmasWires=mesh;
@@ -2741,6 +3014,7 @@ if(typeof module!=='undefined')module.exports=GardenCat;
       }
       else if(group.name.startsWith('Cat:'))catMeshes.set(group.name.slice(4),mesh);
       else if(group.name.startsWith('Bird:'))birdMeshes.set(group.name.slice(5),mesh);
+      else if(group.name.startsWith('Mower:'))mowerMeshes.set(group.name.slice(6),mesh);
       else if(mesh.windy)movingTrees.push(mesh);
       else meshes.push(mesh);
     }
@@ -2751,8 +3025,22 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     updateAppleRanges();
     gardenCat=GardenCat.create(site);
     flock=GardenBirds.create(site,GardenWind.at);
+    gardenMower=GardenMower.create(site.height,site.mowerRig);
+    mowTexture=gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D,mowTexture);
+    const size=GardenMower.mapSize;
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,size,size,0,gl.RED,gl.UNSIGNED_BYTE,gardenMower.lawn);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
     const windows=site.windowLights.slice(0,lightLimit);
     gl.useProgram(main);
+    const [x,z,width,depth]=GardenMower.bounds;
+    gl.uniform4f(matrices.mowBounds,x,z,1/width,1/depth);
+    gl.uniform1i(matrices.mowMap,2);
     gl.uniform1i(matrices.windows,windows.length);
     gl.uniform4fv(matrices.windowSources,new Float32Array(windows.flatMap(w=>[...w.center,w.brightness])));
     gl.uniform4fv(matrices.windowBeams,new Float32Array(windows.flatMap(w=>[w.outward[0],w.outward[2],w.width,0])));
@@ -2767,6 +3055,7 @@ if(typeof module!=='undefined')module.exports=GardenCat;
   function drawSeasonMesh(mesh){
     if(!inSeason(mesh))return;
     if(winterMode)gl.uniform1i(matrices.snowSurface,mesh.snow);
+    gl.uniform1i(matrices.mowSurface,winterMode?0:mesh.mowSurface);
     drawMesh(mesh);
   }
   function copyDepth(source,destination){
@@ -2818,7 +3107,7 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     const x=norm(sub([1,0,0],scale(y,y[0])));
     return [x,y,cross(x,y)];
   }
-  function legSegment(from,to,desiredStart,desiredEnd){
+  function limbSegment(from,to,desiredStart,desiredEnd){
     const original=sub(to,from),desired=sub(desiredEnd,desiredStart);
     const [ox,oy,oz]=boneAxes(original),[nx,ny,nz]=boneAxes(desired);
     const length=Math.hypot(...desired)/Math.hypot(...original);
@@ -2909,8 +3198,8 @@ if(typeof module!=='undefined')module.exports=GardenCat;
       const paw=pawPose(cat,leg,y+bob,footHeight);
       const reach=add(paw.point,[0,.045*cat.pounce,(leg.front?.078:-.061)*cat.pounce]);
       const [hip,elbow,foot]=solveLeg(leg,reach,crouch).map((p,i)=>mix(p,resting[i],cat.down));
-      renderPart(name+'Upper',legSegment(joint,knee,hip,elbow),3);
-      renderPart(name+'Lower',legSegment(knee,ankle,elbow,foot),3);
+      renderPart(name+'Upper',limbSegment(joint,knee,hip,elbow),3);
+      renderPart(name+'Lower',limbSegment(knee,ankle,elbow,foot),3);
       const turn=pivot(product(rotationY(paw.yaw),rotationX(paw.tilt)),...ankle);
       renderPart(name+'Paw',product(translation(...sub(foot,ankle)),turn),3);
     }
@@ -2938,6 +3227,50 @@ if(typeof module!=='undefined')module.exports=GardenCat;
         draw(side<0?'left':'right',product(body,wing));
       }
       if(bird.open<.34)draw('feet',ground);
+    }
+  }
+  function mowerRiderPose(mower){
+    const {center,tilt}=site.mowerRig.steering;
+    const wheelAngle=mower.steering*1.22;
+    const turn=product(rotationX(tilt),product(rotationY(wheelAngle),rotationX(-tilt)));
+    const wheel=pivot(turn,...center);
+    const arms=site.mowerRig.arms.map(arm=>{
+      const {shoulder,elbow:restElbow,wrist:restWrist}=arm;
+      const [x,y,z]=restWrist;
+      const wrist=restWrist.map((_,i)=>wheel[i]*x+wheel[i+4]*y+wheel[i+8]*z+wheel[i+12]);
+      const upper=sub(restElbow,shoulder),lower=sub(restWrist,restElbow),span=sub(wrist,shoulder);
+      const upperLength=Math.hypot(...upper),lowerLength=Math.hypot(...lower),reach=Math.hypot(...span);
+      const direction=scale(span,1/reach);
+      const along=(upperLength**2-lowerLength**2+reach**2)/(2*reach);
+      const bend=Math.sqrt(Math.max(0,upperLength**2-along**2));
+      const outward=norm(sub(upper,scale(direction,dot(upper,direction))));
+      const elbow=add(shoulder,add(scale(direction,along),scale(outward,bend)));
+      return {...arm,restElbow,restWrist,elbow,wrist};
+    });
+    return {wheel,wheelAngle,arms};
+  }
+  function drawMower(mower){
+    const model=product(translation(mower.x,mower.y,mower.z),rotationY(mower.yaw));
+    const draw=(name,part)=>{
+      gl.uniformMatrix4fv(matrices.model,false,part);
+      drawMesh(mowerMeshes.get(name));
+    };
+    draw('body',model);
+    const headTurn=.15*Math.sin(mower.distance*.71);
+    draw('head',product(model,pivot(rotationY(headTurn),...site.mowerRig.neck)));
+    const rider=mowerRiderPose(mower);
+    draw('steering-wheel',product(model,rider.wheel));
+    for(const arm of rider.arms){
+      const {side,shoulder,restElbow,restWrist,elbow,wrist}=arm;
+      draw('upper-arm:'+side,product(model,limbSegment(shoulder,restElbow,shoulder,elbow)));
+      draw('forearm:'+side,product(model,limbSegment(restElbow,restWrist,elbow,wrist)));
+    }
+    for(const axle of ['front','rear']){
+      const {y,z}=site.mowerRig[axle];
+      for(const wheel of mower.wheels[axle]){
+        const hub=product(translation(wheel.x,y,z),rotationY(wheel.steer));
+        draw(axle+':'+wheel.side,product(model,product(hub,rotationX(wheel.roll))));
+      }
     }
   }
   function drawMesh(mesh){
@@ -3298,6 +3631,11 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     if(z<g.rear+p||z>g.front-p||x<g.left+inset+p||x>g.right-inset-p)return false;
     const atEntrance=Math.abs(x-entry.center)<.82;
     if(h.contains(x,z,p,atEntrance?.54:p))return false;
+    if(!winterMode){
+      const mower=gardenMower.mower;
+      const next=Math.hypot(x-mower.x,z-mower.z);
+      if(next<.83&&next<Math.hypot(player.x-mower.x,player.z-mower.z))return false;
+    }
     if(doorClearance(x,z,door.angle)<p+.03)return false;
     if(Math.abs(x-ladder.base[0])<ladder.span*.5+p&&z<ladder.base[2]+p&&z>ladder.base[2]-.43)return false;
     return !site.obstacles.some(o=>(x-o.x)**2+(z-o.z)**2<(o.r+p)**2);
@@ -3477,6 +3815,16 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     const cat=gardenCat.cat;
     flock.tick(elapsed,gardenCat.cat,windTime);
     gardenCat.tick(elapsed,onGround()&&!references.open?player:null,footHeight,flock);
+    if(!winterMode&&!reduced&&!document.body.classList.contains('still')){
+      const changed=gardenMower.advance(elapsed,onGround()?player:null,cat.active?cat:null);
+      if(changed){
+        const size=GardenMower.mapSize;
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D,mowTexture);
+        gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,size,size,gl.RED,gl.UNSIGNED_BYTE,gardenMower.lawn);
+        gl.activeTexture(gl.TEXTURE0);
+      }
+    }
     followCatFrame(cat,elapsed);
     greet(cat);
     updateDoorControl();
@@ -3531,10 +3879,14 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     const catY=cat.active?footHeight(cat.x,cat.z):0;
     gl.uniform4f(matrices.catShadow,cat.x,catY,cat.z,cat.active?1:0);
     gl.uniform2f(matrices.catHeading,Math.sin(cat.yaw),Math.cos(cat.yaw));
+    const mower=gardenMower.mower;
+    gl.uniform4f(matrices.mowerShadow,mower.x,mower.y,mower.z,winterMode?0:1);
+    gl.uniform2f(matrices.mowerHeading,Math.sin(mower.yaw),Math.cos(mower.yaw));
     gl.uniform1i(matrices.coat,0);
     gl.uniformMatrix4fv(matrices.model,false,identity);
     meshes.forEach(drawSeasonMesh);
     movingTrees.forEach(drawSeasonMesh);
+    gl.uniform1i(matrices.mowSurface,0);
     gl.uniform1i(matrices.snowSurface,0);
     if(showChristmasLights)drawMesh(christmasWires);
     gl.bindVertexArray(appleMesh.vao);
@@ -3547,6 +3899,7 @@ if(typeof module!=='undefined')module.exports=GardenCat;
     gl.uniform4f(matrices.catShadow,0,0,0,0);
     if(cat.active&&!catCamera)drawCat(cat,catY);
     drawBirds();
+    if(!winterMode)drawMower(mower);
     if(showChristmasLights)drawChristmasLights(vp,ratio);
     drawSnowfall(vp,now,ratio);
     renderBag();
