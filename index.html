@@ -2325,7 +2325,7 @@ const GardenMower=(()=>{
       const {track,radius}=rig[axle];
       for(const side of [-1,1])wheels[axle].push({side,x:side*track,steer:0,roll:distance/radius});
     }
-    const mower={x:0,y:0,z:0,yaw:0,distance,steering:0,wheels};
+    const mower={x:0,y:0,z:0,yaw:0,distance,steering:0,moving:false,wheels};
     const lawn=new Uint8Array(mapSize*mapSize);
     const [leftBound,nearBound,width,depth]=bounds;
     function stamp(x,z){
@@ -2355,8 +2355,9 @@ const GardenMower=(()=>{
     Object.assign(mower,pose(distance));
     function advance(dt,player,cat){
       const ahead=sample(distance+1.25);
-      const near=p=>p&&Math.hypot(p.x-ahead.x,p.z-ahead.z)<1.02;
-      if(dt<=0||near(player)||near(cat))return false;
+      const near=(p,clearance)=>p&&Math.hypot(p.x-ahead.x,p.z-ahead.z)<clearance;
+      mower.moving=dt>0&&!near(player,2.10)&&!near(cat,1.02);
+      if(!mower.moving)return false;
       const travel=dt*speed;
       const bend=curvature(distance+travel*.5);
       mower.steering=Math.atan((rig.front.z-rig.rear.z)*bend);
@@ -2376,7 +2377,75 @@ const GardenMower=(()=>{
     }
     return {mower,lawn,advance};
   }
-  return {create,bounds,mapSize};
+  function createEngineAudio(context){
+    const mix=context.createGain();
+    const lowpass=context.createBiquadFilter();
+    lowpass.type='lowpass';
+    lowpass.frequency.value=310;
+    lowpass.Q.value=.48;
+    const output=context.createGain();
+    output.gain.value=0;
+    mix.connect(lowpass).connect(output);
+    const panner=context.createStereoPanner?.();
+    if(panner)output.connect(panner).connect(context.destination);
+    else output.connect(context.destination);
+
+    // The low exhaust pulses, the blade hum, and the band-limited air make up the engine.
+    function tone(type,frequency,level){
+      const source=context.createOscillator(),gain=context.createGain();
+      source.type=type;
+      source.frequency.value=frequency;
+      gain.gain.value=level;
+      source.connect(gain).connect(mix);
+      source.start();
+      return source;
+    }
+    const exhaust=tone('sawtooth',26,.49);
+    const blade=tone('triangle',93,.19);
+    const flutter=context.createOscillator(),depth=context.createGain();
+    flutter.frequency.value=3.9;
+    depth.gain.value=.78;
+    flutter.connect(depth).connect(exhaust.frequency);
+    flutter.start();
+
+    const frames=context.sampleRate*2;
+    const air=context.createBuffer(1,frames,context.sampleRate);
+    const samples=air.getChannelData(0);
+    let seed=81473;
+    for(let i=0;i<frames;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      samples[i]=seed/2147483648-1;
+    }
+    const noise=context.createBufferSource(),band=context.createBiquadFilter(),airGain=context.createGain();
+    noise.buffer=air;
+    noise.loop=true;
+    band.type='bandpass';
+    band.frequency.value=182;
+    band.Q.value=.65;
+    airGain.gain.value=.20;
+    noise.connect(band).connect(airGain).connect(mix);
+    noise.start();
+
+    const targets=new Map();
+    function approach(param,value,time,threshold){
+      const previous=targets.get(param);
+      if(previous!==undefined&&Math.abs(previous-value)<threshold&&value!==0)return;
+      if(previous===value)return;
+      param.setTargetAtTime(value,context.currentTime,time);
+      targets.set(param,value);
+    }
+    function update(distance,pan,moving,level){
+      const gain=.049*level*(moving?1:.70)/(1+(distance/10)**1.62);
+      approach(output.gain,gain,.19,.00024);
+      approach(lowpass.frequency,160+168/(1+distance*.062),.22,2);
+      approach(exhaust.frequency,moving?27.5:20.3,.28,.05);
+      approach(blade.frequency,moving?103:73,.28,.10);
+      if(panner)approach(panner.pan,pan,.18,.012);
+    }
+    const silence=()=>approach(output.gain,0,.12,.00024);
+    return {update,silence};
+  }
+  return {create,createEngineAudio,bounds,mapSize};
 })();
 if(typeof module!=='undefined')module.exports=GardenMower;
 
@@ -2410,7 +2479,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   purr.volume=.76;
   meow.volume=.67;
   const birdClips=[...document.querySelectorAll('audio[data-bird-call]')];
-  let gardenAudio=null,meowSample=null,playedMeow=0;
+  let gardenAudio=null,meowSample=null,playedMeow=0,mowerEngine=null;
   let nextChirp=null,lastChirp=-1,chirping=null,quietUntil=0;
   const birdSamples=[];
   function decodeClip(element){
@@ -2423,6 +2492,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     if(!Context)return;
     if(!gardenAudio){
       gardenAudio=new Context();
+      mowerEngine=GardenMower.createEngineAudio(gardenAudio);
       decodeClip(meow).then(sample=>{meowSample=sample;}).catch(()=>{});
       birdClips.forEach((clip,i)=>{
         decodeClip(clip).then(sample=>{birdSamples[i]=sample;}).catch(()=>{});
@@ -3493,6 +3563,20 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     };
     source.start();
   }
+  function soundFromMower(now,eye,target){
+    if(!mowerEngine||gardenAudio.state!=='running')return;
+    if(winterMode||document.hidden||references.open||document.body.classList.contains('still')){
+      mowerEngine.silence();
+      return;
+    }
+    const mower=gardenMower.mower;
+    const toward=sub([mower.x,mower.y+.40,mower.z],eye);
+    const right=norm(cross(sub(target,eye),[0,1,0]));
+    const pan=clamp(dot(norm(toward),right)*.82,-.82,.82);
+    const quiet=!purr.paused||now<quietUntil;
+    const level=quiet?.25:nightMode?.65:1;
+    mowerEngine.update(Math.hypot(...toward),pan,mower.moving,level);
+  }
   function greet(cat){
     if(playedMeow===cat.meows)return;
     playedMeow=cat.meows;
@@ -3841,6 +3925,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     const {eye,target,fov,fit}=eyeAndTarget();
     const showChristmasLights=winterMode&&nightMode;
     chirpFromGarden(now,eye,target);
+    soundFromMower(now,eye,target);
     const closeView=walking()||Boolean(catCamera);
     const ratio=Math.min(window.devicePixelRatio||1,closeView?1.35:1.65);
     const w=Math.max(1,Math.round(canvas.clientWidth*ratio)),h=Math.max(1,Math.round(canvas.clientHeight*ratio));
@@ -4096,7 +4181,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   window.addEventListener('keyup',e=>pressed.delete(e.key.length===1?e.key.toLowerCase():e.key));
   window.addEventListener('blur',stopWalking);
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){stopWalking();purr.pause();hushBirds(performance.now());nextChirp=null;}
+    if(document.hidden){stopWalking();purr.pause();hushBirds(performance.now());mowerEngine?.silence();nextChirp=null;}
     else if(ready)request();
   });
   canvas.addEventListener('blur',()=>pressed.clear());
