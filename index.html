@@ -61,7 +61,7 @@ figure img{display:block;width:100%;height:185px;object-fit:cover;border-radius:
 figure:first-child{grid-column:span 2}
 figcaption{font-size:12px;margin:6px 0 0}
 .walk-hint,.walk-pad,.roof-hint,.cat-pov-hint{display:none}
-.walking .orbit-hint,.following-cat .orbit-hint{display:none}
+.walking .orbit-hint,.following-cat .orbit-hint,.following-mower .hint{display:none}
 .following-cat .cat-pov-hint{display:inline}
 .walking .walk-hint{display:inline}
 .walking[data-level=roof] .walk-hint{display:none}
@@ -161,6 +161,10 @@ body.still header,body.still footer,body.still .views,body.still .hint,body.stil
     <button type="button" class="scene-action" id="cat-pov" aria-pressed="false" hidden>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12c2.6-4 5.6-6 9-6s6.4 2 9 6c-2.6 4-5.6 6-9 6s-6.4-2-9-6Z"/><path d="M12 9c-1.6 1.8-1.6 4.2 0 6 1.6-1.8 1.6-4.2 0-6Z"/></svg>
       <span>Cat POV</span>
+    </button>
+    <button type="button" class="scene-action" id="mower-follow" aria-pressed="false" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>
+      <span>Follow mower</span>
     </button>
     <button type="button" class="scene-action" id="pick-apple" hidden>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 9c-2.6-2.7-7.3-2-8.5 2C2 16 6.1 22 9.4 21c1.8-.6 2.4-.6 3.2-.3 3.7 1.7 7.8-3.8 7.8-8.3 0-5.3-5.9-6-8.4-3.4Z"/><path d="M12 9c-.2-2-.9-3.4-2.2-4.4m2.8 2.3c.4-2.6 2.7-3.8 5-3.6-.4 2.1-2.4 3.8-5 3.6Z"/></svg>
@@ -2534,6 +2538,8 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   const petButton=document.querySelector('#pet-cat');
   const catPOVButton=document.querySelector('#cat-pov');
   const catPOVLabel=catPOVButton.querySelector('span');
+  const mowerFollowButton=document.querySelector('#mower-follow');
+  const mowerFollowLabel=mowerFollowButton.querySelector('span');
   const pickButton=document.querySelector('#pick-apple');
   const appleCount=document.querySelector('#apple-count');
   const lightingMode=document.querySelector('#lighting-mode');
@@ -2578,8 +2584,8 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   const touchMoves=new Map();
   const player={x:0,z:0,pitch:0,yaw:0,feet:0,surface:'garden'};
   const door={open:false,angle:0,animation:null};
-  let catCamera=null,climb=null;
-  const walking=()=>view==='walk'&&!catCamera;
+  let catCamera=null,mowerCamera=null,climb=null;
+  const walking=()=>view==='walk'&&!catCamera&&!mowerCamera;
   const onGround=()=>walking()&&player.surface==='garden'&&!climb;
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const windEnabled=!reduced&&!document.body.classList.contains('still');
@@ -3535,7 +3541,24 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     catCamera.yaw+=turn*alpha;
     catCamera.pitch+=(pose.pitch-catCamera.pitch)*alpha;
   }
+  function mowerCameraPose(mower){
+    const facade=[site.entry.center,2.60,site.house.front-.38];
+    const away=norm([mower.x-facade[0],0,mower.z-facade[2]]);
+    const offset=add(scale(away,5.25),scale([away[2],0,-away[0]],1.35));
+    const x=mower.x+offset[0],z=mower.z+offset[2];
+    const eye=[x,site.height(x,z)+2.64,z];
+    const target=mix([mower.x,mower.y+.84,mower.z],facade,.70);
+    return {eye,target,fov:1.04,fit:1.16};
+  }
+  function followMowerFrame(dt){
+    if(!mowerCamera)return;
+    const pose=mowerCameraPose(gardenMower.mower);
+    const blend=reduced?1:1-Math.exp(-dt*5.5);
+    mowerCamera.eye=mix(mowerCamera.eye,pose.eye,blend);
+    mowerCamera.target=mix(mowerCamera.target,pose.target,blend);
+  }
   function eyeAndTarget(){
+    if(mowerCamera)return mowerCamera;
     if(catCamera){
       const yaw=catCamera.yaw+catCamera.turn,pitch=clamp(catCamera.pitch+catCamera.lookUp,-1.26,1.26);
       const direction=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
@@ -3623,10 +3646,10 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     return !site.roofObstacles.some(o=>x>o.left-radius&&x<o.right+radius&&z>o.rear-radius&&z<o.front+radius);
   }
   function nearDoor(){
-    return !catCamera&&(!walking()||(onGround()&&Math.hypot(player.x-site.entry.center,player.z-site.house.front)<=3.25));
+    return !catCamera&&!mowerCamera&&(!walking()||(onGround()&&Math.hypot(player.x-site.entry.center,player.z-site.house.front)<=3.25));
   }
   function updateDoorControl(){
-    doorButton.hidden=Boolean(catCamera)||(walking()?!nearDoor():view!=='house'&&view!=='garden');
+    doorButton.hidden=Boolean(catCamera||mowerCamera)||(walking()?!nearDoor():view!=='house'&&view!=='garden');
     doorButton.disabled=Boolean(door.open&&gardenCat?.cat.leaving);
     const label=door.open?'Close front door':'Open front door';
     if(doorButtonLabel.textContent!==label)doorButtonLabel.textContent=label;
@@ -3634,7 +3657,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   function updateCatControls(){
     const cat=gardenCat?.cat;
     const accessible=Boolean(cat?.active&&onGround());
-    catPOVButton.hidden=!cat?.active||cat.leaving||Boolean(climb);
+    catPOVButton.hidden=!cat?.active||cat.leaving||Boolean(climb||mowerCamera);
     const povLabel=catCamera?'Exit cat POV':'Cat POV';
     if(catPOVLabel.textContent!==povLabel)catPOVLabel.textContent=povLabel;
     callButton.hidden=!accessible;
@@ -3651,6 +3674,10 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     }
     if(catStatus.textContent!==status)catStatus.textContent=status;
     catStatus.hidden=!status;
+  }
+  function updateMowerControl(){
+    mowerFollowButton.hidden=winterMode;
+    mowerFollowButton.disabled=Boolean(climb);
   }
   function hushBirds(now){
     quietUntil=now+1750;
@@ -4078,10 +4105,12 @@ if(typeof module!=='undefined')module.exports=GardenMower;
       }
     }
     followCatFrame(cat,elapsed);
+    followMowerFrame(elapsed);
     greet(cat);
     updateDoorControl();
     updateCatControls();
     updateLadderControl();
+    updateMowerControl();
     if(animation){
       const f=clamp((now-animation.time)/740,0,1),t=f*f*(3-2*f);
       const {start,destination}=animation;
@@ -4094,7 +4123,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     const showChristmasLights=winterMode&&nightMode;
     chirpFromGarden(now,eye,target);
     soundFromMower(now,eye,target);
-    const closeView=walking()||Boolean(catCamera);
+    const closeView=walking()||Boolean(catCamera||mowerCamera);
     const ratio=Math.min(window.devicePixelRatio||1,closeView?1.35:1.65);
     const w=Math.max(1,Math.round(canvas.clientWidth*ratio)),h=Math.max(1,Math.round(canvas.clientHeight*ratio));
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
@@ -4150,7 +4179,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     gl.uniformMatrix4fv(matrices.model,false,model);
     drawMesh(doorMesh);
     gl.uniform4f(matrices.catShadow,0,0,0,0);
-    if(cat.active&&!catCamera)drawCat(cat,catY);
+    if(cat.active&&(!catCamera||mowerCamera))drawCat(cat,catY);
     drawBirds();
     if(!winterMode){
       drawMower(mower);
@@ -4178,19 +4207,25 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     touchMoves.clear();
   }
   function syncViewControls(){
-    const following=Boolean(catCamera);
+    const followingMower=Boolean(mowerCamera),followingCat=Boolean(catCamera)&&!followingMower;
+    const following=followingMower||followingCat;
     viewButtons.forEach(b=>b.setAttribute('aria-pressed',String(!following&&b.dataset.view===view)));
     stage.classList.toggle('walking',walking());
-    stage.classList.toggle('following-cat',following);
-    catPOVButton.setAttribute('aria-pressed',String(following));
-    canvas.setAttribute('aria-label',following
-      ?'Cat point of view. Follow at the cat’s eye level. Drag or use the arrow keys to look around. Press Escape to return.'
-      :walking()
-        ?'Garden walking view. Use W A S D to walk. Use the arrow keys or drag to look around. Press E near the front door or the ladder. Press F to pick an apple within reach. Press C to call the cat and P to pet it when it is close.'
-        :'3D model of the house and garden. Drag or use arrow keys to rotate. Use the scroll wheel or plus and minus keys to zoom.');
+    stage.classList.toggle('following-cat',followingCat);
+    stage.classList.toggle('following-mower',followingMower);
+    catPOVButton.setAttribute('aria-pressed',String(followingCat));
+    mowerFollowButton.setAttribute('aria-pressed',String(followingMower));
+    mowerFollowLabel.textContent=followingMower?'Stop following mower':'Follow mower';
+    let label='3D model of the house and garden. Drag or use arrow keys to rotate. Use the scroll wheel or plus and minus keys to zoom.';
+    if(followingMower)label='Mower follow camera facing the front of the house. Press Escape to return.';
+    else if(followingCat)label='Cat point of view. Follow at the cat’s eye level. Drag or use the arrow keys to look around. Press Escape to return.';
+    else if(walking())label='Garden walking view. Use W A S D to walk. Use the arrow keys or drag to look around. Press E near the front door or the ladder. Press F to pick an apple within reach. Press C to call the cat and P to pet it when it is close.';
+    canvas.setAttribute('aria-label',label);
     zoomIn.hidden=zoomOut.hidden=walking()||following;
+    updateMowerControl();
   }
   function toggleCatPOV(){
+    if(mowerCamera)return;
     if(catCamera)catCamera=null;
     else{
       const cat=gardenCat?.cat;
@@ -4206,7 +4241,28 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     canvas.focus({preventScroll:true});
     request();
   }
+  function toggleMowerCamera(){
+    if(mowerCamera)mowerCamera=null;
+    else{
+      if(!ready||winterMode||climb)return;
+      mowerCamera=mowerCameraPose(gardenMower.mower);
+      animation=null;
+      purr.pause();
+    }
+    stopWalking();
+    syncViewControls();
+    updateDoorControl();
+    updateCatControls();
+    updateLadderControl();
+    if(!mowerCamera&&(walking()||catCamera))canvas.focus({preventScroll:true});
+    request();
+  }
   function resetView(){
+    if(mowerCamera){
+      mowerCamera=mowerCameraPose(gardenMower.mower);
+      request();
+      return;
+    }
     if(!catCamera){moveTo(view);return;}
     catCamera.turn=0;
     catCamera.lookUp=0;
@@ -4214,8 +4270,9 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   }
   function moveTo(name,instant=false){
     if(!ready)return;
-    const fromCloseView=walking()||Boolean(catCamera);
+    const fromCloseView=walking()||Boolean(catCamera||mowerCamera);
     catCamera=null;
+    mowerCamera=null;
     climb=null;
     view=name;
     syncViewControls();
@@ -4238,7 +4295,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     request();
   }
   function zoom(factor){
-    if(walking()||catCamera)return;
+    if(walking()||catCamera||mowerCamera)return;
     animation=null;
     camera.radius=clamp(camera.radius*factor,3.1,106);
     request();
@@ -4255,6 +4312,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   }
   const fingers=new Map();
   canvas.addEventListener('pointerdown',e=>{
+    if(mowerCamera)return;
     animation=null;
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
@@ -4263,6 +4321,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     e.preventDefault();
   });
   canvas.addEventListener('pointermove',e=>{
+    if(mowerCamera)return;
     const point=fingers.get(e.pointerId);
     if(!point)return;
     const dx=e.clientX-point.x,dy=e.clientY-point.y;
@@ -4304,6 +4363,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   canvas.addEventListener('keydown',e=>{
     if(!ready||e.altKey||e.ctrlKey||e.metaKey)return;
     const key=e.key.length===1?e.key.toLowerCase():e.key;
+    if(mowerCamera)return;
     if(catCamera){
       if(Object.hasOwn(lookKeys,key)){
         pressed.add(key);
@@ -4379,6 +4439,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   callButton.onclick=()=>{callCat();canvas.focus({preventScroll:true});};
   petButton.onclick=()=>{petCat();canvas.focus({preventScroll:true});};
   catPOVButton.onclick=toggleCatPOV;
+  mowerFollowButton.onclick=toggleMowerCamera;
   pickButton.onclick=()=>{pickApple();canvas.focus({preventScroll:true});};
   zoomIn.onclick=()=>zoom(.82);
   zoomOut.onclick=()=>zoom(1.22);
@@ -4391,10 +4452,14 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   };
   winterToggle.onclick=()=>{
     winterMode=!winterMode;
-    if(winterMode)gardenMower?.clearClippings();
+    if(winterMode){
+      gardenMower?.clearClippings();
+      if(mowerCamera)toggleMowerCamera();
+    }
     document.body.classList.toggle('winter-mode',winterMode);
     winterToggle.setAttribute('aria-pressed',String(winterMode));
     winterToggle.title=winterMode?'Switch to summer':'Switch to winter';
+    updateMowerControl();
     if(site)updateAppleRanges();
     request();
   };
@@ -4456,9 +4521,10 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     if(viewportFullscreen()){
       event.preventDefault();
       setViewportFullscreen(false);
-    }else if(catCamera&&!nativeFullscreen()){
+    }else if((catCamera||mowerCamera)&&!nativeFullscreen()){
       event.preventDefault();
-      toggleCatPOV();
+      if(mowerCamera)toggleMowerCamera();
+      else toggleCatPOV();
     }
   });
   document.querySelector('#open-references').onclick=()=>{stopWalking();references.showModal();};
@@ -4471,7 +4537,9 @@ if(typeof module!=='undefined')module.exports=GardenMower;
       ready=true;
       message.hidden=true;
       const selected=new URLSearchParams(location.search).get('view');
-      moveTo(selected==='walk'||Object.hasOwn(views,selected)?selected:view,true);
+      const startView=selected==='mower'?'garden':selected==='walk'||Object.hasOwn(views,selected)?selected:view;
+      moveTo(startView,true);
+      if(selected==='mower')toggleMowerCamera();
       window.presentationReady=true;
     }catch(error){
       console.error(error);
