@@ -1534,6 +1534,7 @@ const Cottage = (() => {
       front:{y:.215,z:.57,radius:.215,track:.37},
       rear:{y:.323,z:-.46,radius:.323,track:.44},
       neck:[0,1.36,-.122],
+      lamp:[.189,.579,.851],
       steering:{center:[0,1.025,.194],rimRadius:.143,tilt:Math.atan2(-.061,.108)},
       arms:[]
     };
@@ -1546,7 +1547,6 @@ const Cottage = (() => {
       box(0,.508,.835,.475,.207,.025,'333937');
       for(let i=0;i<5;i++)box(0,.435+i*.033,.852,.435,.008,.009,'68706a');
       for(const side of [-1,1]){
-        box(side*.189,.579,.851,.100,.056,.021,'e9ddb5');
         box(side*.46,.678,-.46,.24,.048,.62,mowerTop);
         box(side*.322,.353,-.015,.203,.044,.55,'3b4240');
       }
@@ -1559,6 +1559,9 @@ const Cottage = (() => {
       const {center:steeringCenter,rimRadius}=mowerRig.steering;
       tube([0,.572,.17],steeringCenter,.028,.024,metal,9);
       const body=batch;
+      group('Mower:headlights');
+      const [lampX,lampY,lampZ]=mowerRig.lamp;
+      for(const side of [-1,1])box(side*lampX,lampY,lampZ,.100,.056,.021,'e9ddb5');
       group('Mower:steering-wheel');
       const wheelRim=angle=>add(steeringCenter,[Math.cos(angle)*rimRadius,Math.sin(angle)*.061,Math.sin(angle)*.108]);
       for(let i=0;i<18;i++)tube(wheelRim(i/18*TAU),wheelRim((i+1)/18*TAU),.014,.014,rubber,5,false);
@@ -2435,7 +2438,7 @@ const GardenMower=(()=>{
       targets.set(param,value);
     }
     function update(distance,pan,moving,level){
-      const gain=.049*level*(moving?1:.70)/(1+(distance/10)**1.62);
+      const gain=.078*level*(moving?1:.70)/(1+(distance/10)**1.62);
       approach(output.gain,gain,.19,.00024);
       approach(lowpass.frequency,160+168/(1+distance*.062),.22,2);
       approach(exhaust.frequency,moving?27.5:20.3,.28,.05);
@@ -2602,6 +2605,8 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     uniform vec2 catHeading;
     uniform vec4 mowerShadow;
     uniform vec2 mowerHeading;
+    uniform vec3 mowerLamp;
+    uniform bool mowerLens;
     uniform sampler2D mowMap;
     uniform vec4 mowBounds;
     uniform highp int mowSurface;
@@ -2726,9 +2731,31 @@ if(typeof module!=='undefined')module.exports=GardenMower;
       }
       return combined;
     }
+    vec3 mowerLightWash(vec3 point,vec3 normal){
+      vec3 delta=point-mowerShadow.xyz;
+      vec2 sideAxis=vec2(mowerHeading.y,-mowerHeading.x);
+      float forward=dot(delta.xz,mowerHeading)-mowerLamp.z;
+      float sideways=dot(delta.xz,sideAxis);
+      if(forward<=0.0||forward>=6.5||abs(sideways)>2.0)return vec3(0.0);
+      float down=delta.y-mowerLamp.y;
+      float spread=.085+.25*forward;
+      float left=1.0-smoothstep(spread*.37,spread,abs(sideways+mowerLamp.x));
+      float right=1.0-smoothstep(spread*.37,spread,abs(sideways-mowerLamp.x));
+      float beamHeight=.12+.14*forward;
+      float vertical=1.0-smoothstep(beamHeight*.46,beamHeight,abs(down+forward*.22));
+      float reach=smoothstep(.03,.24,forward)*(1.0-smoothstep(3.9,6.5,forward));
+      vec3 ray=vec3(delta.x-mowerHeading.x*mowerLamp.z,down,delta.z-mowerHeading.y*mowerLamp.z);
+      float incidence=max(0.0,dot(normal,-normalize(ray)));
+      float power=1.60*(left+right)*vertical*reach*incidence/(.90+.13*forward*forward);
+      return power*vec3(1.0,.84,.60);
+    }
     void main(){
       vec3 n=normalize(vNormal);
       vec3 base=coat==0?vColor:furColor(vColor);
+      if(night&&mowerLens){
+        outputColor=vec4(1.0,.958,.81,1.0);
+        return;
+      }
       if(night&&glazing){
         float tone=dot(vColor,vec3(.22,.70,.08));
         float cloth=smoothstep(.57,.72,tone);
@@ -2755,6 +2782,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
       vec3 fill=(night?vec3(.025,.038,.081):vec3(.105,.119,.115))*bounce;
       float rim=pow(1.0-clamp(abs(dot(n,normalize(eye-vPosition))),0.0,1.0),3.0)*.021;
       vec3 lamps=night?windowWash(vPosition,n):vec3(0.0);
+      if(night&&mowerShadow.w>0.0)lamps+=mowerLightWash(vPosition,n);
       vec3 lit=pow(clamp(c*(ambient+direct+fill+lamps)+rim*c,0.0,1.0),vec3(1.0/2.2));
       if(coat>0){
         float grazing=pow(1.0-max(0.0,dot(n,normalize(eye-vPosition))),3.7);
@@ -2946,6 +2974,8 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     catHeading:uniform(main,'catHeading'),
     mowerShadow:uniform(main,'mowerShadow'),
     mowerHeading:uniform(main,'mowerHeading'),
+    mowerLamp:uniform(main,'mowerLamp'),
+    mowerLens:uniform(main,'mowerLens'),
     mowMap:uniform(main,'mowMap'),
     mowBounds:uniform(main,'mowBounds'),
     mowSurface:uniform(main,'mowSurface'),
@@ -3111,6 +3141,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     const [x,z,width,depth]=GardenMower.bounds;
     gl.uniform4f(matrices.mowBounds,x,z,1/width,1/depth);
     gl.uniform1i(matrices.mowMap,2);
+    gl.uniform3fv(matrices.mowerLamp,site.mowerRig.lamp);
     gl.uniform1i(matrices.windows,windows.length);
     gl.uniform4fv(matrices.windowSources,new Float32Array(windows.flatMap(w=>[...w.center,w.brightness])));
     gl.uniform4fv(matrices.windowBeams,new Float32Array(windows.flatMap(w=>[w.outward[0],w.outward[2],w.width,0])));
@@ -3326,6 +3357,9 @@ if(typeof module!=='undefined')module.exports=GardenMower;
       drawMesh(mowerMeshes.get(name));
     };
     draw('body',model);
+    gl.uniform1i(matrices.mowerLens,1);
+    draw('headlights',model);
+    gl.uniform1i(matrices.mowerLens,0);
     const headTurn=.15*Math.sin(mower.distance*.71);
     draw('head',product(model,pivot(rotationY(headTurn),...site.mowerRig.neck)));
     const rider=mowerRiderPose(mower);
@@ -3574,7 +3608,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     const right=norm(cross(sub(target,eye),[0,1,0]));
     const pan=clamp(dot(norm(toward),right)*.82,-.82,.82);
     const quiet=!purr.paused||now<quietUntil;
-    const level=quiet?.25:nightMode?.65:1;
+    const level=quiet?.25:nightMode?.85:1;
     mowerEngine.update(Math.hypot(...toward),pan,mower.moving,level);
   }
   function greet(cat){
