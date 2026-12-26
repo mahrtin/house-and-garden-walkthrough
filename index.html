@@ -1535,6 +1535,7 @@ const Cottage = (() => {
       rear:{y:.323,z:-.46,radius:.323,track:.44},
       neck:[0,1.36,-.122],
       lamp:[.189,.579,.851],
+      discharge:[-.59,.199,-.15],
       steering:{center:[0,1.025,.194],rimRadius:.143,tilt:Math.atan2(-.061,.108)},
       arms:[]
     };
@@ -1553,7 +1554,8 @@ const Cottage = (() => {
       box(0,.284,.852,.71,.084,.085,'424946');
       box(0,.27,-.782,.58,.084,.073,metal);
       tube([0,.148,-.12],[0,.24,-.12],.55,.50,mowerPaint,20);
-      box(.49,.177,-.15,.188,.104,.39,'515450');
+      box(-.49,.177,-.15,.188,.104,.39,'515450');
+      box(-.587,.186,-.15,.018,.060,.30,'353a35');
       box(0,.73,-.37,.412,.101,.307,rubber);
       box(0,.904,-.505,.433,.34,.077,'333a38');
       const {center:steeringCenter,rimRadius}=mowerRig.steering;
@@ -1623,6 +1625,19 @@ const Cottage = (() => {
         tube([side*.068,1.490,-.061],[side*.079,1.463,-.063],.014,.009,'999792',7);
       }
       tube([-.019,1.426,-.008],[.019,1.426,-.008],.004,.004,'955e51',7);
+      const frames='242326',frameX=.039,frameY=1.486,frameZ=.008,frameRadius=.0315;
+      for(const side of [-1,1]){
+        const rim=angle=>[side*frameX+Math.cos(angle)*frameRadius,frameY+Math.sin(angle)*frameRadius,frameZ];
+        for(let i=0;i<24;i++)tube(rim(i*TAU/24),rim((i+1)*TAU/24),.0048,.0048,frames,8,false);
+        const hinge=[side*(frameX+frameRadius),frameY+.006,frameZ];
+        const temple=[side*.089,1.485,-.083];
+        tube(hinge,temple,.0041,.0038,frames,7);
+        tube(temple,[side*.089,1.467,-.111],.0038,.0033,frames,7);
+      }
+      const bridge=[0,frameY+.011,frameZ+.003];
+      for(const side of [-1,1]){
+        tube([side*(frameX-frameRadius),frameY+.002,frameZ],bridge,.0039,.0038,frames,8);
+      }
       const hairPoint=(row,column)=>{
         const angle=column/28*TAU,rim=1.23+.61*(1-Math.cos(angle))/2+.11*Math.abs(Math.sin(angle));
         const pitch=row/7*rim,radial=1+.025*Math.sin(column*2.7+row);
@@ -2272,6 +2287,7 @@ const GardenMower=(()=>{
   const bounds=[-7.5,7,15,11];
   const mapSize=128;
   const speed=1.05;
+  const maxClippings=84;
   const route=[];
   function point(x,z){
     const previous=route.at(-1);
@@ -2330,6 +2346,49 @@ const GardenMower=(()=>{
     }
     const mower={x:0,y:0,z:0,yaw:0,distance,steering:0,moving:false,wheels};
     const lawn=new Uint8Array(mapSize*mapSize);
+    const clippings=[];
+    let clippingRemainder=0,clippingSeed=6149;
+    function clippingRandom(){
+      clippingSeed=(Math.imul(clippingSeed,1664525)+1013904223)>>>0;
+      return clippingSeed/4294967296;
+    }
+    function advanceClippings(dt){
+      for(let i=clippings.length-1;i>=0;i--){
+        const blade=clippings[i];
+        blade.age+=dt;
+        blade.x+=blade.vx*dt;
+        blade.z+=blade.vz*dt;
+        blade.y+=blade.vy*dt;
+        blade.vy-=5.1*dt;
+        blade.angle+=blade.spin*dt;
+        if(blade.age>=blade.life||blade.y<height(blade.x,blade.z)+.012)clippings.splice(i,1);
+      }
+    }
+    function dischargeClippings(dt){
+      clippingRemainder+=dt*86;
+      const count=Math.floor(clippingRemainder);
+      clippingRemainder-=count;
+      const [chuteX,chuteY,chuteZ]=rig.discharge;
+      const forwardX=Math.sin(mower.yaw),forwardZ=Math.cos(mower.yaw);
+      for(let i=0;i<count&&clippings.length<maxClippings;i++){
+        const out=1.85+1.36*clippingRandom();
+        const along=clippingRandom()*.98-.63;
+        const longitudinal=chuteZ+(clippingRandom()-.5)*.23;
+        clippings.push({
+          x:mower.x+chuteX*forwardZ+longitudinal*forwardX,
+          y:mower.y+chuteY+.044*clippingRandom(),
+          z:mower.z-chuteX*forwardX+longitudinal*forwardZ,
+          vx:-forwardZ*out+forwardX*along,
+          vy:.79+1.02*clippingRandom(),
+          vz:forwardX*out+forwardZ*along,
+          angle:clippingRandom()*Math.PI*2,
+          spin:(clippingRandom()-.5)*18,
+          tint:clippingRandom(),
+          age:0,
+          life:.50+.25*clippingRandom()
+        });
+      }
+    }
     const [leftBound,nearBound,width,depth]=bounds;
     function stamp(x,z){
       const radius=.56;
@@ -2357,6 +2416,7 @@ const GardenMower=(()=>{
     for(let at=0;at<distance;at+=.07)cutAt(pose(at));
     Object.assign(mower,pose(distance));
     function advance(dt,player,cat){
+      advanceClippings(dt);
       const ahead=sample(distance+1.25);
       const near=(p,clearance)=>p&&Math.hypot(p.x-ahead.x,p.z-ahead.z)<clearance;
       mower.moving=dt>0&&!near(player,2.10)&&!near(cat,1.02);
@@ -2376,9 +2436,14 @@ const GardenMower=(()=>{
       }
       distance+=travel;
       Object.assign(mower,pose(distance));
+      dischargeClippings(dt);
       return cutAt(mower);
     }
-    return {mower,lawn,advance};
+    function clearClippings(){
+      clippings.length=0;
+      clippingRemainder=0;
+    }
+    return {mower,lawn,clippings,advance,clearClippings};
   }
   function createEngineAudio(context){
     const mix=context.createGain();
@@ -2438,7 +2503,8 @@ const GardenMower=(()=>{
       targets.set(param,value);
     }
     function update(distance,pan,moving,level){
-      const gain=.078*level*(moving?1:.70)/(1+(distance/10)**1.62);
+      // Match the built-in meow's active loudness at a two-metre listening distance.
+      const gain=1.04*level*(moving?1:.70)/(1+(distance/10)**1.62);
       approach(output.gain,gain,.19,.00024);
       approach(lowpass.frequency,160+168/(1+distance*.062),.22,2);
       approach(exhaust.frequency,moving?27.5:20.3,.28,.05);
@@ -2448,7 +2514,7 @@ const GardenMower=(()=>{
     const silence=()=>approach(output.gain,0,.12,.00024);
     return {update,silence};
   }
-  return {create,createEngineAudio,bounds,mapSize};
+  return {create,createEngineAudio,bounds,mapSize,maxClippings};
 })();
 if(typeof module!=='undefined')module.exports=GardenMower;
 
@@ -2886,6 +2952,36 @@ if(typeof module!=='undefined')module.exports=GardenMower;
       }
     }
   `);
+  const grassClippingProgram=program(`#version 300 es
+    precision highp float;
+    layout(location=0) in vec3 position;
+    layout(location=1) in vec3 data;
+    uniform mat4 projection;
+    uniform float scale;
+    out vec3 clipping;
+    void main(){
+      gl_Position=projection*vec4(position,1.0);
+      gl_PointSize=scale*clamp((92.0+62.0*data.z)/max(1.0,gl_Position.w),3.1,13.4);
+      clipping=data;
+    }
+  `,`#version 300 es
+    precision highp float;
+    uniform bool night;
+    in vec3 clipping;
+    out vec4 outputColor;
+    void main(){
+      vec2 p=gl_PointCoord-.5;
+      float c=cos(clipping.x),s=sin(clipping.x);
+      vec2 blade=vec2(c*p.x-s*p.y,s*p.x+c*p.y);
+      float width=mix(.14,.02,clamp((blade.y+.44)/.91,0.0,1.0));
+      float edge=1.0-smoothstep(width,width+.047,abs(blade.x-.12*blade.y*blade.y));
+      float tip=1.0-smoothstep(.35,.47,abs(blade.y));
+      float opacity=edge*tip*clipping.y;
+      if(opacity<.02)discard;
+      vec3 green=mix(vec3(.33,.51,.17),vec3(.75,.82,.39),clipping.z);
+      outputColor=vec4(night?green*vec3(.52,.63,.54):green,opacity);
+    }
+  `);
   const snowfallProgram=program(`#version 300 es
     precision highp float;
     layout(location=0) in vec3 seed;
@@ -2976,6 +3072,9 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     mowerHeading:uniform(main,'mowerHeading'),
     mowerLamp:uniform(main,'mowerLamp'),
     mowerLens:uniform(main,'mowerLens'),
+    grassClippingProjection:uniform(grassClippingProgram,'projection'),
+    grassClippingScale:uniform(grassClippingProgram,'scale'),
+    grassClippingNight:uniform(grassClippingProgram,'night'),
     mowMap:uniform(main,'mowMap'),
     mowBounds:uniform(main,'mowBounds'),
     mowSurface:uniform(main,'mowSurface'),
@@ -3047,6 +3146,16 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   const meshes=[],movingTrees=[];
   const mowerMeshes=new Map();
   let gardenMower,mowTexture;
+  const grassClippingData=new Float32Array(GardenMower.maxClippings*6);
+  const grassClippingBuffer=gl.createBuffer(),grassClippingVao=gl.createVertexArray();
+  gl.bindVertexArray(grassClippingVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,grassClippingBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,grassClippingData.byteLength,gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);
+  gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);
+  gl.enableVertexAttribArray(0);
+  gl.enableVertexAttribArray(1);
+  gl.bindVertexArray(null);
   let doorMesh,glazingMesh,site,shadowAngle=null,lastWindShadow=null,shadowWinter=null,gardenCat,flock,natureTimer=null;
   let christmasWires,christmasBulbs;
   function groceryLogo(){
@@ -3608,7 +3717,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     const right=norm(cross(sub(target,eye),[0,1,0]));
     const pan=clamp(dot(norm(toward),right)*.82,-.82,.82);
     const quiet=!purr.paused||now<quietUntil;
-    const level=quiet?.25:nightMode?.85:1;
+    const level=quiet?.25:1;
     mowerEngine.update(Math.hypot(...toward),pan,mower.moving,level);
   }
   function greet(cat){
@@ -3894,6 +4003,31 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     gl.disable(gl.BLEND);
     gl.disable(gl.SCISSOR_TEST);
   }
+  function drawGrassClippings(vp,ratio){
+    const blades=gardenMower.clippings;
+    if(!blades.length)return;
+    let offset=0;
+    for(const blade of blades){
+      grassClippingData[offset++]=blade.x;
+      grassClippingData[offset++]=blade.y;
+      grassClippingData[offset++]=blade.z;
+      grassClippingData[offset++]=blade.angle;
+      grassClippingData[offset++]=clamp((blade.life-blade.age)/.16,0,1)*.92;
+      grassClippingData[offset++]=blade.tint;
+    }
+    gl.useProgram(grassClippingProgram);
+    gl.uniformMatrix4fv(matrices.grassClippingProjection,false,vp);
+    gl.uniform1f(matrices.grassClippingScale,ratio);
+    gl.uniform1i(matrices.grassClippingNight,nightMode?1:0);
+    gl.bindVertexArray(grassClippingVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,grassClippingBuffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,grassClippingData,0,offset);
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);
+    gl.drawArrays(gl.POINTS,0,blades.length);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
   function drawSnowfall(vp,now,ratio){
     if(!winterMode||reduced||document.body.classList.contains('still'))return;
     gl.useProgram(snowfallProgram);
@@ -4018,7 +4152,10 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     gl.uniform4f(matrices.catShadow,0,0,0,0);
     if(cat.active&&!catCamera)drawCat(cat,catY);
     drawBirds();
-    if(!winterMode)drawMower(mower);
+    if(!winterMode){
+      drawMower(mower);
+      drawGrassClippings(vp,ratio);
+    }
     if(showChristmasLights)drawChristmasLights(vp,ratio);
     drawSnowfall(vp,now,ratio);
     renderBag();
@@ -4254,6 +4391,7 @@ if(typeof module!=='undefined')module.exports=GardenMower;
   };
   winterToggle.onclick=()=>{
     winterMode=!winterMode;
+    if(winterMode)gardenMower?.clearClippings();
     document.body.classList.toggle('winter-mode',winterMode);
     winterToggle.setAttribute('aria-pressed',String(winterMode));
     winterToggle.title=winterMode?'Switch to summer':'Switch to winter';
