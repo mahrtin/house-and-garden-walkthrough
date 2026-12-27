@@ -1624,7 +1624,6 @@ const Cottage = (() => {
       for(const side of [-1,1]){
         globe(side*.087,1.458,-.096,.021,.032,.016,'c99176',11);
         globe(side*.034,1.488,-.020,.015,.008,.008,'e5d8c8',10);
-        globe(side*.033,1.488,-.012,.006,.007,.004,'3d4c4a',7);
         tube([side*.020,1.505,-.019],[side*.047,1.505,-.023],.004,.003,'766f65',6);
         tube([side*.068,1.490,-.061],[side*.079,1.463,-.063],.014,.009,'999792',7);
       }
@@ -1652,6 +1651,8 @@ const Cottage = (() => {
         const left=hairPoint(row,column),right=hairPoint(row,column+1);
         quad(left,hairPoint(row+1,column),hairPoint(row+1,column+1),right,silver[(column*7+Math.floor(row/2)*3)%silver.length]);
       }
+      group('Mower:pupils');
+      for(const side of [-1,1])globe(side*.033,1.488,-.012,.006,.007,.004,'3d4c4a',7);
 
       for(const name of ['front','rear']){
         const axle=mowerRig[name];
@@ -2290,7 +2291,7 @@ const GardenMower=(()=>{
   const lastRow=firstRow+Math.max(...rowOrder)*rowSpacing;
   const bounds=[-7.5,7,15,11];
   const mapSize=128;
-  const speed=1.05;
+  const cruiseSpeed=1.05;
   const maxClippings=84;
   const route=[];
   function point(x,z){
@@ -2348,7 +2349,8 @@ const GardenMower=(()=>{
       const {track,radius}=rig[axle];
       for(const side of [-1,1])wheels[axle].push({side,x:side*track,steer:0,roll:distance/radius});
     }
-    const mower={x:0,y:0,z:0,yaw:0,distance,steering:0,moving:false,wheels};
+    const look={yaw:0,pitch:.045,eyes:0};
+    const mower={x:0,y:0,z:0,yaw:0,distance,speed:cruiseSpeed,steering:0,moving:false,wheels,look};
     const lawn=new Uint8Array(mapSize*mapSize);
     const clippings=[];
     let clippingRemainder=0,clippingSeed=6149;
@@ -2417,15 +2419,38 @@ const GardenMower=(()=>{
     function cutAt(p){
       return stamp(p.x-.11*Math.sin(p.yaw),p.z-.11*Math.cos(p.yaw));
     }
+    function updateDriverLook(dt){
+      const ahead=mower.moving?heading(distance+1.72)-mower.yaw:0;
+      const turn=Math.atan2(Math.sin(ahead),Math.cos(ahead));
+      const attention=Math.min(1,Math.abs(turn)*2.5);
+      const scan=mower.moving?(.11*Math.sin(distance*.63)+.037*Math.sin(distance*1.23))*(1-attention):0;
+      const yaw=Math.max(-.57,Math.min(.57,turn*.79+scan));
+      const pitch=.047-.032*attention+(mower.moving?.019*Math.sin(distance*.70):0);
+      const headBlend=1-Math.exp(-dt*5.2);
+      look.yaw+=(yaw-look.yaw)*headBlend;
+      look.pitch+=(pitch-look.pitch)*headBlend;
+      const eyeLead=Math.max(-.25,Math.min(.25,(yaw-look.yaw)*1.13+yaw*.26));
+      look.eyes+=(eyeLead-look.eyes)*(1-Math.exp(-dt*10.4));
+    }
     for(let at=0;at<distance;at+=.07)cutAt(pose(at));
     Object.assign(mower,pose(distance));
     function advance(dt,player,cat){
+      if(dt<=0)return false;
       advanceClippings(dt);
       const ahead=sample(distance+1.25);
       const near=(p,clearance)=>p&&Math.hypot(p.x-ahead.x,p.z-ahead.z)<clearance;
-      mower.moving=dt>0&&!near(player,2.10)&&!near(cat,1.02);
-      if(!mower.moving)return false;
-      const travel=dt*speed;
+      mower.moving=!near(player,2.10)&&!near(cat,1.02);
+      if(!mower.moving){
+        mower.speed=0;
+        updateDriverLook(dt);
+        return false;
+      }
+      const upcomingBend=Math.max(Math.abs(curvature(distance)),Math.abs(curvature(distance+.55)));
+      const turn=Math.max(0,Math.min(1,(upcomingBend-.12)/.51));
+      const easedTurn=turn*turn*(3-2*turn);
+      const targetSpeed=cruiseSpeed*(1-.20*easedTurn);
+      mower.speed+=(targetSpeed-mower.speed)*(1-Math.exp(-dt*4.4));
+      const travel=dt*mower.speed;
       const bend=curvature(distance+travel*.5);
       mower.steering=Math.atan((rig.front.z-rig.rear.z)*bend);
       // Each wheel follows its own circle around the same turn center.
@@ -2440,7 +2465,8 @@ const GardenMower=(()=>{
       }
       distance+=travel;
       Object.assign(mower,pose(distance));
-      dischargeClippings(dt);
+      updateDriverLook(dt);
+      dischargeClippings(travel/cruiseSpeed);
       return cutAt(mower);
     }
     function clearClippings(){
@@ -3475,8 +3501,11 @@ if(typeof module!=='undefined')module.exports=GardenMower;
     gl.uniform1i(matrices.mowerLens,1);
     draw('headlights',model);
     gl.uniform1i(matrices.mowerLens,0);
-    const headTurn=.15*Math.sin(mower.distance*.71);
-    draw('head',product(model,pivot(rotationY(headTurn),...site.mowerRig.neck)));
+    const look=mower.look;
+    const headTurn=product(rotationY(look.yaw),rotationX(look.pitch));
+    const head=product(model,pivot(headTurn,...site.mowerRig.neck));
+    draw('head',head);
+    draw('pupils',product(head,translation(look.eyes*.024,-look.pitch*.018,0)));
     const rider=mowerRiderPose(mower);
     draw('steering-wheel',product(model,rider.wheel));
     for(const arm of rider.arms){
